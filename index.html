@@ -1,0 +1,63 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AskMyData – اسأل بياناتك</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:#0f1226;color:#eef}header{padding:16px 20px;background:linear-gradient(90deg,#4f46e5,#9333ea);display:flex;justify-content:space-between;align-items:center}
+main{max-width:1100px;margin:auto;padding:16px}.card{background:#1a1e3a;border:1px solid #2c3160;border-radius:14px;padding:16px;margin:12px 0}
+input,textarea,select,button{font:inherit;border-radius:10px;border:1px solid #3a3f75;background:#12152e;color:#eef;padding:10px}button{background:#6366f1;border:0;cursor:pointer}button.ghost{background:#262b52}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.kpi{background:#232857;border-radius:12px;padding:14px;text-align:center}.kpi b{font-size:26px;display:block}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid #2c3160;padding:6px;text-align:right}.muted{color:#aab}.chip{background:#262b52;border-radius:999px;padding:6px 12px;cursor:pointer;border:0}
+canvas{width:100%;height:260px;background:#12152e;border-radius:12px}pre{white-space:pre-wrap;background:#12152e;padding:10px;border-radius:10px}
+</style></head><body>
+<header><div><b style="font-size:22px">AskMyData</b> <span>اسأل بياناتك بالعربي</span></div><div><button class="ghost" onclick="toggleLang()">EN / عربي</button> <span id="who"></span></div></header>
+<main>
+<section class="card" id="auth"><h2>تسجيل / دخول</h2><div class="row"><input id="name" placeholder="الاسم"><input id="email" placeholder="الإيميل"><input id="pass" type="password" placeholder="كلمة المرور"></div>
+<p class="row"><button onclick="auth('register')">حساب جديد (أول حساب = Super Admin)</button><button class="ghost" onclick="auth('login')">دخول</button></p><p class="muted" id="authmsg"></p></section>
+
+<section class="card"><h2>١) ارفع بياناتك</h2>
+<div class="row"><select id="ws"></select><input id="dsname" placeholder="اسم مجموعة البيانات"><input type="file" id="file" accept=".csv,.tsv,.txt"></div>
+<textarea id="paste" rows="5" style="width:100%;margin-top:8px" placeholder="أو الصق CSV/TSV هنا (أول صف عناوين الأعمدة)"></textarea>
+<p class="row"><button onclick="upload()">رفع وتحليل</button><button class="ghost" onclick="upload(true)">🧪 جرّب بيانات تجريبية موسومة</button></p>
+<div id="quality"></div></section>
+
+<section class="card"><h2>٢) اسأل بالعربي</h2>
+<div class="row"><select id="ds"></select><input id="q" placeholder="مثال: ما أعلى منتج مبيعًا؟ / المبيعات الشهرية؟ / إجمالي المبيعات؟"><button onclick="ask()">اسأل</button></div>
+<p><button class="chip" onclick="setQ('ما أعلى منتج مبيعًا؟')">أعلى منتج</button> <button class="chip" onclick="setQ('المبيعات الشهرية')">المبيعات الشهرية</button>
+<button class="chip" onclick="setQ('إجمالي المبيعات')">الإجمالي</button> <button class="chip" onclick="setQ('ما نسبة رضا العملاء؟')">رضا العملاء؟</button></p>
+<div class="kpis" id="kpis"></div><p id="answer" style="font-size:18px"></p><canvas id="chart" width="1000" height="260"></canvas>
+<pre id="spec" class="muted"></pre><div id="insights"></div>
+<p class="row"><button class="ghost" onclick="saveDash()">حفظ كلوحة</button><button class="ghost" onclick="exportCsv()">تصدير CSV آمن</button><button class="ghost" onclick="delDs()">حذف مجموعة البيانات</button></p></section>
+
+<section class="card"><h2>الخطط (دفع تجريبي)</h2><div id="plans" class="kpis"></div><p class="muted">الدفع في وضع تجريبي بدون بطاقة حقيقية، والحدود مطبقة على السيرفر.</p></section>
+<section class="card"><h2>لوحات محفوظة</h2><div id="dashboards" class="muted">لا شيء بعد</div></section>
+</main><script>
+let token=localStorage.getItem('amd_token')||'',state=null,lastResult=null,lang='ar';
+const $=i=>document.getElementById(i);
+async function api(p,m='GET',b){const r=await fetch(p,{method:m,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:b?JSON.stringify(b):undefined});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);return d}
+async function auth(kind){try{const d=await api('/api/'+kind,'POST',{name:$('name').value,email:$('email').value,password:$('pass').value});token=d.token;localStorage.setItem('amd_token',token);$('authmsg').textContent='تم ✅';boot()}catch(e){$('authmsg').textContent=e.message}}
+async function boot(){if(!token)return;try{state=await api('/api/bootstrap');$('who').textContent=state.user.name+' ('+state.user.role+')';
+ $('ws').innerHTML=state.workspaces.map(w=>`<option value="${w.id}">${w.name} — ${w.plan}</option>`).join('');
+ $('ds').innerHTML=state.datasets.map(d=>`<option value="${d.id}">${d.name} (${d.rowCount} صف)</option>`).join('');
+ $('plans').innerHTML=Object.entries(state.plans).map(([k,p])=>`<div class="kpi"><b>${p.name}</b>${p.maxRows.toLocaleString()} صف<br>${p.maxDatasets} مجموعات<br>${p.price} ج/شهر<br><button onclick="setPlan('${k}')">تفعيل تجريبي</button></div>`).join('');
+ $('dashboards').innerHTML=state.dashboards.map(d=>`<p>📌 ${d.name}: ${d.cards.map(c=>c.answer||'').join(' | ')}</p>`).join('')||'لا شيء بعد';
+ const d=state.datasets[0];if(d)showQuality(d)}catch(e){}}
+async function setPlan(plan){await api('/api/plan','POST',{workspaceId:$('ws').value,plan});boot()}
+function showQuality(d){const q=d.quality;$('quality').innerHTML=`<h3>تقرير جودة البيانات: ${d.name}</h3><p>${q.rowCount} صف، ${q.columnCount} عمود، صفوف مكررة ${q.duplicateRows}</p><table><tr><th>العمود</th><th>النوع</th><th>مفقود %</th><th>قيم فريدة</th></tr>${Object.entries(q.columns).map(([h,c])=>`<tr><td>${h}</td><td>${c.type}</td><td>${c.missingPct}</td><td>${c.unique}</td></tr>`).join('')}</table>`}
+async function upload(sample){let text=$('paste').value;const f=$('file').files[0];if(f)text=await f.text();
+ try{const d=await api('/api/datasets','POST',{workspaceId:$('ws').value,name:$('dsname').value,text,sample:!!sample});showQuality(d.dataset);await boot();$('ds').value=d.dataset.id}catch(e){alert(e.message)}}
+function setQ(q){$('q').value=q;ask()}
+async function ask(){try{const d=await api('/api/ask','POST',{datasetId:$('ds').value,question:$('q').value});lastResult=d.result;
+ $('answer').textContent=d.result.answer;
+ $('kpis').innerHTML=d.result.value!=null?`<div class="kpi"><b>${Number(d.result.value).toLocaleString('ar-EG')}</b>${d.result.top?d.result.top.label:'النتيجة'}</div>`:'';
+ $('spec').textContent='مواصفة الاستعلام المتحقق منها (بدون SQL مولّد): '+JSON.stringify(d.result.spec,null,1)+'\nالأعمدة المصدر: '+(d.result.sourceColumns||[]).join('، ');
+ $('insights').innerHTML=d.insights.map(i=>`<p>${i.type==='anomaly'?'⚠️':'📈'} ${i.text}</p>`).join('');
+ draw(d.result.chart)}catch(e){alert(e.message)}}
+function draw(ch){const c=$('chart'),x=c.getContext('2d');x.clearRect(0,0,c.width,c.height);if(!ch||!ch.values.length)return;
+ const max=Math.max(...ch.values,1),w=c.width/ch.values.length;x.fillStyle='#818cf8';x.strokeStyle='#f472b6';x.lineWidth=3;x.beginPath();
+ ch.values.forEach((v,i)=>{const h=v/max*200;if(ch.type==='line'){const px=i*w+w/2,py=230-h;i?x.lineTo(px,py):x.moveTo(px,py)}else x.fillRect(i*w+8,230-h,w-16,h);
+  x.fillStyle='#eef';x.font='14px system-ui';x.textAlign='center';x.fillText(String(ch.labels[i]).slice(0,14),i*w+w/2,252);x.fillStyle='#818cf8'});
+ if(ch.type==='line')x.stroke()}
+async function saveDash(){if(!lastResult)return alert('اسأل أولًا');await api('/api/dashboards','POST',{workspaceId:$('ws').value,name:'لوحة: '+$('q').value,cards:[lastResult]});boot()}
+async function exportCsv(){const r=await fetch('/api/export?datasetId='+$('ds').value,{headers:{Authorization:'Bearer '+token}});const blob=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='export.csv';a.click()}
+async function delDs(){if(confirm('حذف مجموعة البيانات؟')){await api('/api/datasets/delete','POST',{datasetId:$('ds').value});boot()}}
+function toggleLang(){lang=lang==='ar'?'en':'ar';document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';document.querySelector('header span').textContent=lang==='ar'?'اسأل بياناتك بالعربي':'Ask your data in Arabic or English'}
+boot();
+</script></body></html>
